@@ -6,7 +6,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1">
 <meta name="description" content="An evening of music, dance and drama. Faculty of Engineering, University of Ruhuna.">
 <meta property="og:type" content="website"><meta property="og:title" content="Thambarawila 2027"><meta property="og:description" content="An evening of music, dance and drama. Faculty of Engineering, University of Ruhuna.">
-<meta property="og:url" content="https://thambarawila-2027.pages.dev/"><meta property="og:image" content="https://thambarawila-2027.pages.dev/preview.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:url" content="https://prageethbanuka.github.io/thambarawila-presentation/"><meta property="og:image" content="https://prageethbanuka.github.io/thambarawila-presentation/preview.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#ffffff">
 <link rel="icon" type="image/png" href="icon.png"><link rel="apple-touch-icon" href="icon-touch.png">
 <style>
@@ -51,6 +51,10 @@ body.idle{cursor:none}
 @keyframes sweep{0%{transform:translateX(-62%)}42%,100%{transform:translateX(62%)}}
 .lotus .in{animation:sway 9s ease-in-out infinite}
 @keyframes sway{0%,100%{transform:rotate(-3deg)}50%{transform:rotate(3deg)}}
+#save:not(:disabled){background:var(--gold);color:#fff}#save:disabled{opacity:.45}
+#key{position:fixed;left:50%;top:70px;transform:translateX(-50%);width:min(430px,92vw);background:#fff;box-shadow:0 14px 60px #5a432038;border-radius:20px;padding:22px 24px;font-size:15px;line-height:1.5}
+#key p{margin:6px 0 14px;color:var(--grey)}#key a{color:var(--gold)}#key #pass{width:100%;font:inherit;padding:10px 14px;border:1px solid var(--light);border-radius:12px}
+#key div{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}#key button{font:inherit;border:0;border-radius:18px;padding:8px 18px;background:#f6f0e2;color:var(--ink);cursor:pointer}#key div button:last-child{background:var(--gold);color:#fff}
 #wait{position:absolute;left:50%;top:50%;width:180px;height:2px;margin-left:-90px;background:#efe6d2;transition:opacity .6s}
 #wait b{display:block;height:100%;background:var(--light);transform:scaleX(0);transform-origin:0 0;transition:transform .3s}
 #bar{position:fixed;right:18px;bottom:16px;display:flex;gap:4px;align-items:center;transition:opacity .35s}
@@ -69,7 +73,8 @@ body.idle{cursor:none}
 <div id="view"><main id="stage"><div id="draws" aria-hidden="true"></div><div id="things"></div></main></div>
 <div id="turn">Turn your phone sideways for the full view.</div>
 <div id="wait"><b></b></div>
-<div id="tools"><span id="said">Click any words to change them.</span><button id="undo" type="button">Original words on this page</button><button id="save" type="button">Save words.js</button><button id="done" type="button">Done</button></div>
+<div id="tools"><span id="said">Click any words to change them.</span><button id="undo" type="button">Original words on this page</button><button id="save" type="button" disabled>Save for everyone</button><button id="copy" type="button">Download</button><button id="done" type="button">Done</button></div>
+<form id="key" hidden><b>Your GitHub key</b><p>Saving needs a key that only opens this one repo. <a href="https://github.com/settings/personal-access-tokens/new?name=Thambarawila+words&amp;description=Saves+the+words+of+the+presentation&amp;target_name=PrageethBanuka&amp;expires_in=90&amp;contents=write" target="_blank" rel="noopener">Make one on GitHub</a>: choose “Only select repositories” and pick thambarawila-presentation. It is forgotten when you close this tab.</p><input name="username" autocomplete="username" value="Thambarawila editor" hidden><input id="pass" type="password" autocomplete="current-password" placeholder="github_pat_…" aria-label="GitHub key"><div><button type="button" id="nokey">Cancel</button><button>Save</button></div></form>
 <div id="bar"><span id="where"></span><button id="bE" type="button" title="Edit the words (E)">Edit</button><button id="bF" type="button" title="Full screen (F)">Full screen</button></div>
 <script src="pages.js"></script>
 <script src="words.js"></script>
@@ -89,13 +94,17 @@ const files=p=>[...films(p.draw),...pics(p)];
 const decoded={};
 const paint=f=>decoded[f]||(decoded[f]=get(f).then(u=>{const i=new Image;i.src=u;return i.decode().catch(()=>{}).then(()=>i)}));
 
-/* ---------- words: changes are read from words.js; with ?edit in the address they can be made here and saved as a new words.js ---------- */
+/* ---------- words: changes live in words.js. Open the page with ?edit once on your own computer, press E, change them and save them for everyone ---------- */
 let edits={};
-const EDIT=/[?&]edit/.test(location.search);edits={...window.WORDS};if(EDIT)try{edits=JSON.parse(localStorage.getItem('words'))||edits}catch(e){}
+
+const REPO='PrageethBanuka/thambarawila-presentation',box=n=>{try{return JSON.parse(localStorage.getItem(n))||{}}catch(e){return{}}},keep=(n,v)=>{try{localStorage.setItem(n,JSON.stringify(v))}catch(e){}};
+let EDIT=/[?&]edit/.test(location.search);if(EDIT)keep('owner',1);else EDIT=box('owner')===1;
+let online={...window.WORDS},draft=EDIT?box('draft'):{},sent=EDIT?box('sent'):{}; // what the website has, what is changed but not saved, what is saved and on its way to the website
+const mix=()=>{edits={...online,...sent,...draft};for(const k in edits)if(edits[k]===null)delete edits[k]};mix();
 const key=(p,q,a,b)=>`${p.id}_${q.n}_${a}_${b}`;
 const word=(p,q,a,b)=>edits[key(p,q,a,b)]??q.p[a].r[b][0];
 const same=(p,q)=>q.p.map((l,a)=>l.r.map((r,b)=>word(p,q,a,b)).join('|')).join('/')+q.p[0].r[0].slice(1);
-const spare=()=>{try{localStorage.setItem('words',JSON.stringify(edits))}catch(e){}};
+
 
 /* ---------- things on a page ---------- */
 function sign(p,q){ // two things with the same sign are the same thing, and travel from page to page
@@ -287,7 +296,7 @@ const fit=()=>{const s=Math.min(innerWidth/1920,innerHeight/1080),mx=(innerWidth
 /* ---------- changing the words ---------- */
 const say=t=>$('#said').textContent=t;
 function open(box){for(const s of box.querySelectorAll('span')){s.contentEditable='plaintext-only';s.spellcheck=false}}
-function edit(on){editing=on;document.body.classList.toggle('edit',on);if(on){say('Click any words to change them.');for(const e of items)if(e._q.k==='txt')open(e.firstChild);stir()}
+function edit(on){editing=on;document.body.classList.toggle('edit',on);if(on){state();for(const e of items)if(e._q.k==='txt')open(e.firstChild);stir()}
   else{document.activeElement?.blur();things.querySelectorAll('[contenteditable]').forEach(s=>s.removeAttribute('contenteditable'));stir()}}
 function twins(p,q,a,b){ // the same words on a committee's two pages change together
   const base=p.id.replace('-team',''),was=q.p[a].r[b][0],r=[[p,q,a,b]];
@@ -296,8 +305,39 @@ things.addEventListener('focusout',e=>{
   const s=e.target;if(!s._at)return;const[p,q,a,b]=s._at,t=s.textContent.replace(/\s*\n\s*/g,' '),orig=q.p[a].r[b][0];
   if(!t.trim()){s.textContent=word(p,q,a,b);return}if(t===word(p,q,a,b))return;
   for(const x of twins(p,q,a,b))put(key(...x),t===orig?null:t);const it=s.closest('.it');it._sign=sign(p,q)});
-function put(k,t){if(t===null)delete edits[k];else edits[k]=t;spare();say('Changed. Press Save words.js when you are done.')}
-$('#save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['window.WORDS='+JSON.stringify(edits,null,1)+';\n'],{type:'text/javascript'}));a.download='words.js';a.click();say('Now replace words.js in the folder.')};
+const count=()=>Object.keys(draft).length;
+function put(k,t){const base={...online,...sent};if((t??null)===(base[k]??null))delete draft[k];else draft[k]=t;keep('draft',draft);mix();state()}
+function state(){const n=count();$('#save').disabled=!n;say(n?`${n} ${n===1?'change':'changes'}, only on this computer so far.`:'Click any words to change them.')}
+const read=t=>JSON.parse(t.slice(t.indexOf('{'),t.lastIndexOf('}')+1)),write=o=>'window.WORDS='+JSON.stringify(o,null,1)+';\n';
+const b64=t=>btoa(Array.from(new TextEncoder().encode(t),c=>String.fromCharCode(c)).join('')),un64=t=>new TextDecoder().decode(Uint8Array.from(atob(t.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+let pass='';try{pass=sessionStorage.getItem('key')||''}catch(e){}
+const forget=()=>{pass='';try{sessionStorage.removeItem('key')}catch(e){}};
+async function github(body){const r=await fetch(`https://api.github.com/repos/${REPO}/contents/words.js`+(body?'':'?ref=main'),{method:body?'PUT':'GET',cache:'no-store',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+pass},body:body&&JSON.stringify(body)});if(!r.ok)throw r.status;return r.json()}
+async function save(again){
+  if(!count())return;if(!pass){$('#key').hidden=false;$('#pass').focus();return}
+  $('#save').disabled=true;say('Saving…');const mine={...draft};
+  try{ // take the newest words from GitHub, add only what was changed here, and put them back
+    const f=await github(),all=read(un64(f.content));for(const k in mine)if(mine[k]===null)delete all[k];else all[k]=mine[k];
+    await github({message:'Update the words',branch:'main',sha:f.sha,content:b64(write(all))});
+    for(const k in mine){sent[k]=mine[k];if(draft[k]===mine[k])delete draft[k]}keep('sent',sent);keep('draft',draft);mix();state();if(!count())say('Saved. Everyone sees it in a minute or two.');
+  }catch(e){
+    if(e===409&&!again)return save(true);
+    if(e===401){forget();$('#key').hidden=false}
+    $('#save').disabled=false;
+    say(e===401?'GitHub did not accept that key.':e===403||e===404?'This key can’t write to the repo. Make a new one.':'Not saved. Check the internet and try again. Your changes are kept on this computer.');if(e===403||e===404)forget();
+  }
+}
+$('#save').onclick=()=>save();
+$('#key').onsubmit=e=>{e.preventDefault();pass=$('#pass').value.trim();if(!pass)return;try{sessionStorage.setItem('key',pass)}catch(x){}$('#pass').value='';$('#key').hidden=true;save()};
+$('#nokey').onclick=()=>{$('#key').hidden=true};
+$('#copy').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([write(edits)],{type:'text/javascript'}));a.download='words.js';a.click()};
+// an open page picks up new words by itself
+async function fresh(){
+  if(location.protocol==='file:'||document.hidden)return;
+  try{const r=await fetch('words.js?'+Date.now(),{cache:'no-store'});if(!r.ok)return;online=read(await r.text());
+    let done=false;for(const k in sent)if((online[k]??null)===sent[k]){delete sent[k];done=true}if(done)keep('sent',sent);mix();redo()}catch(e){}
+}
+setTimeout(fresh,2500);setInterval(fresh,30000);document.addEventListener('visibilitychange',fresh);
 $('#undo').onclick=()=>{const p=P[at];for(const q of p.items)if(q.k==='txt')q.p.forEach((l,a)=>l.r.forEach((r,b)=>{if(key(p,q,a,b)in edits)for(const x of twins(p,q,a,b))put(key(...x),null)}));redo()};
 function redo(){for(const e of items)if(e._q.k==='txt'&&!e.contains(document.activeElement)){const w=[...e.querySelectorAll('span')];if(w.some(s=>s.textContent!==word(...s._at)))words(e._p,e._q,e,e.firstChild);e._sign=sign(e._p,e._q)}}
 /* ---------- start ---------- */
