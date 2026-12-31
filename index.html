@@ -61,6 +61,8 @@ body.idle{cursor:none}
 .idle #bar{opacity:0;pointer-events:none}
 #tools{position:fixed;left:50%;top:14px;transform:translateX(-50%);display:none;gap:6px;align-items:center;background:#fff;box-shadow:0 6px 30px #5a43201f;border-radius:22px;padding:5px 6px 5px 18px;white-space:nowrap;font-size:14px;color:var(--grey);max-width:94vw}
 .edit #tools{display:flex}
+#code{display:none;font:inherit;width:150px;height:32px;border:1px solid var(--light);border-radius:16px;padding:0 12px;outline-color:var(--gold)}
+.ask #code{display:block}
 .edit .txt span{outline:1.5px dashed #c9a86688;outline-offset:4px;border-radius:3px;cursor:text;user-select:text;-webkit-user-select:text}
 .edit .txt span:focus{outline:2px solid var(--gold)}
 </style>
@@ -69,7 +71,7 @@ body.idle{cursor:none}
 <div id="view"><main id="stage"><div id="draws" aria-hidden="true"></div><div id="things"></div></main></div>
 <div id="turn">Turn your phone sideways for the full view.</div>
 <div id="wait"><b></b></div>
-<div id="tools"><span id="said">Click any words to change them.</span><button id="undo" type="button">Original words on this page</button><button id="save" type="button">Save words.js</button><button id="done" type="button">Done</button></div>
+<div id="tools"><span id="said">Click any words to change them.</span><input id="code" type="password" placeholder="Edit passcode" aria-label="Edit passcode" autocomplete="off"><button id="undo" type="button">Original words on this page</button><button id="save" type="button">Save words.js</button><button id="done" type="button">Done</button></div>
 <div id="bar"><span id="where"></span><button id="bE" type="button" title="Edit the words (E)">Edit</button><button id="bF" type="button" title="Full screen (F)">Full screen</button></div>
 <script src="pages.js"></script>
 <script src="words.js"></script>
@@ -89,9 +91,36 @@ const files=p=>[...films(p.draw),...pics(p)];
 const decoded={};
 const paint=f=>decoded[f]||(decoded[f]=get(f).then(u=>{const i=new Image;i.src=u;return i.decode().catch(()=>{}).then(()=>i)}));
 
-/* ---------- words: changes are read from words.js; with ?edit in the address they can be made here and saved as a new words.js ---------- */
+/* ---------- words: the live words come from api/words and reach every open screen; without it they are read from words.js.
+   With ?edit in the address they can be changed here: live with the passcode, or saved as a new words.js ---------- */
 let edits={};
 const EDIT=/[?&]edit/.test(location.search);edits={...window.WORDS};if(EDIT)try{edits=JSON.parse(localStorage.getItem('words'))||edits}catch(e){}
+let live=false,pending={},code='',sending=false,misses=0;
+const store=(k,v)=>{try{if(v===undefined)return JSON.parse(localStorage.getItem(k));localStorage.setItem(k,JSON.stringify(v))}catch(e){}return null};
+function heard(w){ // the words everyone has, with any changes made here that are still on their way
+  edits={...w};for(const k in pending)if(pending[k]===null)delete edits[k];else edits[k]=pending[k];store('live',w);redo();
+}
+async function hear(ms){
+  if(sending)return;
+  try{const r=await fetch('api/words',{cache:'no-store',signal:AbortSignal.timeout(ms)});if(!r.ok||!/json/.test(r.headers.get('content-type')))throw 0;
+    const w=(await r.json()).words;if(sending)return;live=true;misses=0;heard(w)}
+  catch(e){misses++}
+}
+async function listen(){ // asks again every few seconds while the page is in view
+  for(;;){await wait(EDIT?4000:Math.min(60000,10000*Math.max(1,misses)));if(document.hidden||!live&&misses>5)continue;await hear(6000);if(live&&code&&Object.keys(pending).length)send()}
+}
+async function send(){
+  if(sending||!Object.keys(pending).length)return;
+  if(!code){ask('Changed here. Type the passcode to show everyone.');return}
+  sending=true;const now={...pending};say('Saving…');let again=false;
+  try{const r=await fetch('api/words',{method:'PUT',headers:{'content-type':'application/json',authorization:'Bearer '+encodeURIComponent(code)},body:JSON.stringify({changes:now}),signal:AbortSignal.timeout(10000)});
+    if(r.status===401){code='';store('code','');ask('That passcode is not right. Try again.')}
+    else if(!r.ok)throw 0;
+    else{const w=(await r.json()).words;for(const k in now)if(pending[k]===now[k])delete pending[k];store('pending',pending);store('code',code);document.body.classList.remove('ask');heard(w);say('Saved. Everyone sees it.');again=true}
+  }catch(e){say('Not saved yet. Trying again…')}
+  sending=false;if(again&&Object.keys(pending).length)send();
+}
+function ask(t){say(t);document.body.classList.add('ask')}
 const key=(p,q,a,b)=>`${p.id}_${q.n}_${a}_${b}`;
 const word=(p,q,a,b)=>edits[key(p,q,a,b)]??q.p[a].r[b][0];
 const same=(p,q)=>q.p.map((l,a)=>l.r.map((r,b)=>word(p,q,a,b)).join('|')).join('/')+q.p[0].r[0].slice(1);
@@ -292,16 +321,27 @@ function edit(on){editing=on;document.body.classList.toggle('edit',on);if(on){sa
 function twins(p,q,a,b){ // the same words on a committee's two pages change together
   const base=p.id.replace('-team',''),was=q.p[a].r[b][0],r=[[p,q,a,b]];
   for(const o of P)if(o!==p&&o.id.replace('-team','')===base)for(const u of o.items)if(u.k==='txt'&&u.n===q.n&&u.p[a]?.r[b]?.[0]===was)r.push([o,u,a,b]);return r}
+things.addEventListener('focusin',e=>{if(e.target._at)e.target._was=e.target.textContent});
 things.addEventListener('focusout',e=>{
-  const s=e.target;if(!s._at)return;const[p,q,a,b]=s._at,t=s.textContent.replace(/\s*\n\s*/g,' '),orig=q.p[a].r[b][0];
+  const s=e.target;if(!s._at)return;if(s.textContent===s._was){setTimeout(redo);return} // nothing typed: keep what others changed meanwhile
+  const[p,q,a,b]=s._at,t=s.textContent.replace(/\s*\n\s*/g,' '),orig=q.p[a].r[b][0];
   if(!t.trim()){s.textContent=word(p,q,a,b);return}if(t===word(p,q,a,b))return;
   for(const x of twins(p,q,a,b))put(key(...x),t===orig?null:t);const it=s.closest('.it');it._sign=sign(p,q)});
-function put(k,t){if(t===null)delete edits[k];else edits[k]=t;spare();say('Changed. Press Save words.js when you are done.')}
+let soon;function put(k,t){if(t===null)delete edits[k];else edits[k]=t;
+  if(live){pending[k]=t;store('pending',pending);clearTimeout(soon);soon=setTimeout(send,50);return}
+  spare();say('Changed. Press Save words.js when you are done.')}
 $('#save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['window.WORDS='+JSON.stringify(edits,null,1)+';\n'],{type:'text/javascript'}));a.download='words.js';a.click();say('Now replace words.js in the folder.')};
 $('#undo').onclick=()=>{const p=P[at];for(const q of p.items)if(q.k==='txt')q.p.forEach((l,a)=>l.r.forEach((r,b)=>{if(key(p,q,a,b)in edits)for(const x of twins(p,q,a,b))put(key(...x),null)}));redo()};
 function redo(){for(const e of items)if(e._q.k==='txt'&&!e.contains(document.activeElement)){const w=[...e.querySelectorAll('span')];if(w.some(s=>s.textContent!==word(...s._at)))words(e._p,e._q,e,e.firstChild);e._sign=sign(e._p,e._q)}}
+$('#code').addEventListener('keydown',e=>{e.stopPropagation();if(e.key==='Enter'&&e.target.value){code=e.target.value;e.target.value='';send()}else if(e.key==='Escape')e.target.blur()});
 /* ---------- start ---------- */
 (async()=>{
+  if(location.protocol!=='file:'){
+    if(EDIT){code=store('code')||'';pending=store('pending')||{}}
+    await hear(2500);
+    if(!live){const w=store('live');if(w&&!EDIT)edits=w} // no answer: the last live words this browser had
+    listen();
+  }
   const start=Math.max(0,P.findIndex(p=>'#'+p.id===location.hash)),need=files(P[start]),bar=$('#wait b');let done=0;
   need.forEach(f=>get(f).then(()=>{bar.style.transform=`scaleX(${++done/need.length})`}));
   await Promise.all([...need.map(get),document.fonts.load('66px Head'),document.fonts.load('italic 66px Head'),document.fonts.load('28px Body'),document.fonts.load('700 28px Body')]).catch(()=>{});
